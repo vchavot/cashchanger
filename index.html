@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Échange de monnaie - Maison bourgeon</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f2ec;color:#1f2a22;font:16px system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:20px;margin:8px 0}h2{font-size:17px;margin:0 0 8px}
+button{font:inherit;border:1px solid #2f5d43;background:#fff;color:#2f5d43;border-radius:8px;padding:10px 12px;cursor:pointer}
+button.go{background:#2f5d43;color:#fff;width:100%;font-size:18px;margin-top:8px}
+button.sec{width:100%;margin-top:8px}
+.carte{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:14px;margin:8px 0 2px}
+input,select,textarea{font:inherit;width:100%;padding:10px;border:1px solid #bbb;border-radius:8px;background:#fff;color:inherit}
+.ligne{display:flex;align-items:center;gap:6px;padding:4px 8px;margin:3px 6px;border-left:10px solid #ccc;border-radius:6px}
+.ligne span{flex:1}
+.ligne button{width:44px;padding:8px 0;font-size:20px}
+.ligne input{width:64px;text-align:center;padding:8px 2px}
+details{border:1px solid #d8d4c8;border-radius:10px;margin:8px 0;background:#fff}
+summary{cursor:pointer;padding:12px;font-weight:700;list-style:none;display:flex;justify-content:space-between;gap:8px}
+summary::-webkit-details-marker{display:none}summary span{flex:1}
+summary::before{content:'▸'}details[open]>summary::before{content:'▾'}
+summary svg{width:42px;height:26px;flex:none}summary small{font-weight:400;color:#5a665d}
+.etapes{display:flex;gap:6px;margin-bottom:10px}
+.etapes div{flex:1;text-align:center;padding:10px;border-radius:8px;background:#e4e1d6;color:#5a665d;font-weight:700}
+.etapes div.on{background:#2f5d43;color:#fff}
+.depot{border-top:6px solid #2f5d43}.retrait{border-top:6px solid #e0792b}
+.total{font-size:18px;font-weight:700;text-align:right;margin-top:8px}
+.bilan{position:sticky;bottom:0;background:#fff;border:2px solid #2f5d43;border-radius:12px;padding:10px;margin-bottom:10px}
+.alerte{border-color:#b3261e;background:#fdecea;color:#8c1d18}
+.petit{font-size:13px;color:#5a665d}
+pre{white-space:pre-wrap;font:inherit;margin:0}
+dialog{border:0;border-radius:12px;padding:18px;max-width:90%}dialog::backdrop{background:#0007}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Échange de monnaie · Maison bourgeon</h1>
+
+<section id="saisie">
+  <div class="etapes"><div id="et1" class="on">1 · Je dépose</div><div id="et2">2 · Je récupère</div></div>
+  <div id="p1">
+    <div class="carte">
+      <label for="chalet">Mon chalet</label><select id="chalet"></select>
+      <input id="chaletAutre" placeholder="Nom du chalet" hidden>
+      <label for="coffre">Coffre utilisé pour l'échange</label><select id="coffre"></select>
+      <input id="coffreAutre" placeholder="Nom du coffre" hidden>
+      <label for="nom">Mon nom</label><input id="nom">
+      <label for="date">Date</label><input id="date" type="date">
+      <label for="remarque">Remarque (facultatif)</label><textarea id="remarque" rows="2"></textarea>
+    </div>
+    <div class="carte depot"><h2>Étape 1 · Je dépose dans le coffre</h2><div id="depose"></div><div class="total" id="totalDepose"></div></div>
+    <button class="go" id="suivant">Étape suivante : je récupère →</button>
+  </div>
+  <div id="p2" hidden>
+    <div class="carte retrait"><h2>Étape 2 · Je récupère du coffre</h2><div id="retire"></div><div class="total" id="totalRetire"></div></div>
+    <button class="sec" id="retour">← Retour au dépôt</button>
+    <div class="bilan" id="bilan" style="margin-top:10px"></div>
+    <button class="go" id="valider">Valider l'échange</button>
+  </div>
+  <p id="message" role="status"></p>
+</section>
+
+<section id="recap" hidden>
+  <div class="carte"><h2>✅ Échange validé</h2><pre id="resume"></pre></div>
+  <div class="carte">
+    <button class="go" id="pdfSauver">📄 Enregistrer le PDF</button>
+    <button class="go" id="pdfWa">💬 Envoyer par WhatsApp</button>
+    <button class="go" id="pdfMail">✉️ Envoyer par e-mail</button>
+    <p class="petit" id="recapMsg" role="status"></p>
+  </div>
+  <button class="sec" id="nouveau">Nouvel échange</button>
+</section>
+
+<dialog id="dlg"><p id="dlgTexte"></p><p><button id="non">Corriger</button> <button class="go" id="oui" style="width:auto">Confirmer</button></p></dialog>
+</main>
+<script>
+// ====== À MODIFIER ICI : listes des chalets et des coffres ======
+var CHALETS = ['Grenoble','Lyon','Annecy - Saint François','Annecy - Jardin','Clermont-Ferrand',
+  'Strasbourg - OR','Strasbourg - Cathédrale','Strasbourg - St Thomas','Strasbourg - Château','Metz','Mulhouse','Montbéliard'];
+var COFFRES = ['Coffre Grenoble','Coffre Lyon','Coffre Annecy','Coffre Clermont-Ferrand','Coffre Strasbourg','Coffre Metz','Coffre Mulhouse','Coffre Montbéliard'];
+// =================================================================
+
+var $ = function (i) { return document.getElementById(i); };
+var ARGENT = [
+  ['Billets', 'b', [[500,50000],[200,20000],[100,10000],[50,5000],[20,2000],[10,1000],[5,500]]],
+  ['Pièces', 'p', [[200,200],[100,100],[50,50],[20,20],[10,10],[5,5],[2,2],[1,1]]],
+  ['Rouleaux', 'r', [[200,5000],[100,2500],[50,2000],[20,800],[10,400]]]
+];
+var COUL = { b500:'#8a5aa8',b200:'#d8b53a',b100:'#4aa15a',b50:'#ee8a2f',b20:'#3f7fd1',b10:'#d9453d',b5:'#8d9195',
+  p200:'#c9a64a',p100:'#c9a64a',p50:'#d4a94a',p20:'#d4a94a',p10:'#d4a94a',p5:'#b8693d',p2:'#b8693d',p1:'#b8693d',
+  r200:'#c2549f',r100:'#e8c52a',r50:'#3aa655',r20:'#ee8a2f',r10:'#2f7fd6' };
+var LIBELLE = {}, VAL = {}, ORDRE = [];
+function euros(c) { return (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }); }
+ARGENT.forEach(function (g) {
+  g[2].forEach(function (d) {
+    var k = g[1] + d[0];
+    VAL[k] = d[1]; ORDRE.push(k);
+    var face = g[1] === 'b' ? d[0] + ' €' : d[0] >= 100 ? d[0] / 100 + ' €' : d[0] + ' c';
+    LIBELLE[k] = g[1] === 'b' ? 'Billet ' + face : g[1] === 'p' ? 'Pièce ' + face : 'Rouleau ' + face + ' (' + euros(d[1]) + ')';
+  });
+});
+function total(q) { return Object.keys(q).reduce(function (t, k) { return t + q[k] * VAL[k]; }, 0); }
+function el(tag, texte, classe) { var e = document.createElement(tag); if (texte !== undefined) e.textContent = texte; if (classe) e.className = classe; return e; }
+function lire(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function garder(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function liste(q) { return ORDRE.filter(function (k) { return q[k]; }).map(function (k) { return q[k] + ' × ' + LIBELLE[k]; }).join(', ') || 'rien'; }
+
+var ICONES = {
+  b: '<svg viewBox="0 0 40 24"><rect x="1" y="2" width="38" height="20" rx="3" fill="#cfe8d3" stroke="#4aa15a" stroke-width="2"/><circle cx="20" cy="12" r="5" fill="none" stroke="#4aa15a" stroke-width="2"/><circle cx="7" cy="12" r="1.8" fill="#4aa15a"/><circle cx="33" cy="12" r="1.8" fill="#4aa15a"/></svg>',
+  p: '<svg viewBox="0 0 40 24"><circle cx="20" cy="12" r="11" fill="#e8cd77" stroke="#b08a2a" stroke-width="2"/><circle cx="20" cy="12" r="7.5" fill="none" stroke="#b08a2a" stroke-width="1.2"/><text x="20" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#8a6a16" font-family="Arial">€</text></svg>',
+  r: '<svg viewBox="0 0 40 24"><rect x="5" y="6" width="30" height="12" fill="#f3e3b0" stroke="#b08a2a" stroke-width="1.5"/><rect x="5" y="9" width="30" height="6" fill="#2f7fd6"/><ellipse cx="5" cy="12" rx="2.4" ry="6" fill="#e8cd77" stroke="#b08a2a" stroke-width="1.3"/><ellipse cx="35" cy="12" rx="2.4" ry="6" fill="#e8cd77" stroke="#b08a2a" stroke-width="1.3"/></svg>'
+};
+function icone(code) { var s = document.createElement('span'); s.innerHTML = ICONES[code]; s.style.display = 'flex'; return s.firstChild; }
+var saisie = { depose: {}, retire: {} }, etape = 1, resumes = { depose: [], retire: [] }, dernier = null;
+
+function majResumes() {
+  ['depose', 'retire'].forEach(function (cote) {
+    resumes[cote].forEach(function (r) {
+      var n = 0, t = 0;
+      r.cles.forEach(function (k) { var q = saisie[cote][k] || 0; n += q; t += q * VAL[k]; });
+      r.petit.textContent = n ? n + ' · ' + euros(t) : 'vide';
+    });
+  });
+}
+function grille(cote) {
+  var boite = $(cote), ouverts = {};
+  boite.querySelectorAll('details').forEach(function (d) { ouverts[d.dataset.g] = d.open; });
+  boite.textContent = ''; resumes[cote] = [];
+  ARGENT.forEach(function (g) {
+    var det = el('details'), sum = el('summary'), petit = el('small');
+    det.dataset.g = g[0]; det.open = !!ouverts[g[0]];
+    sum.append(icone(g[1]), el('span', g[0]), petit); det.appendChild(sum);
+    resumes[cote].push({ petit: petit, cles: g[2].map(function (d) { return g[1] + d[0]; }) });
+    g[2].forEach(function (d) {
+      var k = g[1] + d[0], ligne = el('div', undefined, 'ligne'), champ = el('input');
+      ligne.style.borderLeftColor = COUL[k]; ligne.style.background = COUL[k] + '22';
+      champ.type = 'number'; champ.min = 0; champ.inputMode = 'numeric'; champ.placeholder = '0';
+      champ.setAttribute('aria-label', LIBELLE[k]); champ.value = saisie[cote][k] || '';
+      function fixer(n) {
+        n = Math.max(0, Math.min(100000, Math.floor(n) || 0));
+        if (n) saisie[cote][k] = n; else delete saisie[cote][k];
+        bilan(); return n;
+      }
+      champ.oninput = function () { fixer(Number(champ.value)); };
+      var moins = el('button', '−'), plus = el('button', '+');
+      moins.onclick = function () { champ.value = fixer((saisie[cote][k] || 0) - 1) || ''; };
+      plus.onclick = function () { champ.value = fixer((saisie[cote][k] || 0) + 1) || ''; };
+      ligne.append(el('span', LIBELLE[k]), moins, champ, plus); det.appendChild(ligne);
+    });
+    boite.appendChild(det);
+  });
+  majResumes();
+}
+function bilan() {
+  majResumes();
+  var d = total(saisie.depose), r = total(saisie.retire), b = $('bilan');
+  $('totalDepose').textContent = 'Déposé : ' + euros(d);
+  $('totalRetire').textContent = 'Récupéré : ' + euros(r);
+  b.className = 'bilan';
+  var txt = 'Déposé ' + euros(d) + ' · Récupéré ' + euros(r);
+  if (d !== r) { txt += ' · ⚠️ Écart de ' + euros(Math.abs(d - r)) + (r > d ? ' : vous récupérez plus que vous ne déposez' : ' : vous récupérez moins que vous ne déposez'); b.className = 'bilan alerte'; }
+  else if (d) txt += ' · ✅ Les montants concordent';
+  b.textContent = txt;
+}
+function afficher() {
+  $('p1').hidden = etape !== 1; $('p2').hidden = etape !== 2;
+  $('et1').classList.toggle('on', etape === 1); $('et2').classList.toggle('on', etape === 2);
+  bilan(); window.scrollTo(0, 0);
+}
+function demander(texte, ok) {
+  $('dlgTexte').textContent = texte;
+  $('oui').onclick = function () { $('dlg').close(); ok(); };
+  $('non').onclick = function () { $('dlg').close(); };
+  $('dlg').showModal();
+}
+$('suivant').onclick = function () {
+  var m = [];
+  if (!lieu('chalet')) m.push('le chalet'); if (!lieu('coffre')) m.push('le coffre');
+  if (!$('nom').value.trim()) m.push('votre nom'); if (!$('date').value) m.push('la date');
+  if (m.length) { $('message').textContent = 'Il manque : ' + m.join(', ') + '.'; return; }
+  $('message').textContent = ''; etape = 2; afficher();
+};
+$('retour').onclick = function () { etape = 1; afficher(); };
+
+function dateFr(s) { return s.split('-').reverse().join('/'); }
+function resume(o) {
+  var d = total(o.depose), r = total(o.retire);
+  return o.chalet + ' ⇄ ' + o.coffre + '\n' + dateFr(o.date) + ' · ' + o.nom +
+    '\n\nDéposé : ' + euros(d) + '\n' + liste(o.depose) + '\n\nRécupéré : ' + euros(r) + '\n' + liste(o.retire) +
+    (d !== r ? '\n\n⚠️ Écart de ' + euros(Math.abs(d - r)) : '\n\n✅ Les montants concordent') +
+    (o.remarque ? '\n\nRemarque : ' + o.remarque : '');
+}
+$('valider').onclick = function () {
+  var op = { chalet: lieu('chalet'), coffre: lieu('coffre'), nom: $('nom').value.trim(), date: $('date').value,
+    remarque: $('remarque').value.trim(), depose: Object.assign({}, saisie.depose), retire: Object.assign({}, saisie.retire),
+    heure: new Date().toLocaleString('fr-FR') };
+  var d = total(op.depose), r = total(op.retire);
+  if (!d && !r) { $('message').textContent = 'Saisissez au moins un montant.'; return; }
+  demander(d !== r ? '⚠️ Attention : déposé ' + euros(d) + ', récupéré ' + euros(r) + '. Écart de ' + euros(Math.abs(d - r)) + '. Valider quand même ?'
+    : 'Valider l\'échange de ' + euros(d) + ' ?', function () {
+    garder('nom', op.nom); garder('chalet', op.chalet); garder('coffre', op.coffre);
+    dernier = { op: op, pdf: null };
+    $('resume').textContent = resume(op); $('recapMsg').textContent = '';
+    $('saisie').hidden = true; $('recap').hidden = false; window.scrollTo(0, 0);
+  });
+};
+$('nouveau').onclick = function () {
+  saisie = { depose: {}, retire: {} }; etape = 1; $('remarque').value = ''; $('message').textContent = '';
+  grille('depose'); grille('retire');
+  $('recap').hidden = true; $('saisie').hidden = false; afficher();
+};
+
+// ---------- Création du PDF : la page est dessinée puis intégrée comme image (lisible partout) ----------
+var ECH = 2.5;
+function creerPdf(op) {
+  var jpegs = [], cv, cx;
+  function nouvellePage() {
+    if (cv) jpegs.push(cv.toDataURL('image/jpeg', 0.92));
+    cv = document.createElement('canvas'); cv.width = Math.round(595 * ECH); cv.height = Math.round(842 * ECH);
+    cx = cv.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, cv.width, cv.height); y = 800;
+  }
+  var y = 0;
+  function texte(x, yy, s, t, gras, coul) {
+    cx.fillStyle = coul || '#222222'; cx.font = (gras ? 'bold ' : '') + (t * ECH) + 'px Arial, Helvetica, sans-serif';
+    cx.fillText(String(s), x * ECH, (842 - yy) * ECH);
+  }
+  function rect(x, yy, w, h, coul) { cx.fillStyle = coul; cx.fillRect(x * ECH, (842 - yy - h) * ECH, w * ECH, h * ECH); }
+  function place(h) { if (y - h < 60) nouvellePage(); }
+  function lignes(s, n) { var mots = String(s).split(/\s+/), out = [], cur = ''; mots.forEach(function (m) { if ((cur + ' ' + m).length > n) { out.push(cur); cur = m; } else cur = cur ? cur + ' ' + m : m; }); if (cur) out.push(cur); return out; }
+  var d = total(op.depose), r = total(op.retire);
+  nouvellePage();
+  rect(0, 770, 595, 72, '#2f5d43');
+  texte(40, 800, 'Maison bourgeon', 12, false, '#ffffff'); texte(40, 778, 'Échange de monnaie', 20, true, '#ffffff');
+  y = 740;
+  [['Chalet', op.chalet], ['Coffre', op.coffre], ['Date', dateFr(op.date)], ['Nom', op.nom], ['Validé le', op.heure]].forEach(function (l) {
+    texte(40, y, l[0], 11, true); texte(130, y, l[1], 11); y -= 18;
+  });
+  function bloc(titre, q, tot, coul) {
+    y -= 14; place(60);
+    rect(40, y - 4, 515, 22, coul); texte(48, y + 3, titre, 12, true, '#ffffff'); y -= 26;
+    var cles = ORDRE.filter(function (k) { return q[k]; });
+    if (!cles.length) { texte(48, y, 'Rien', 11); y -= 18; }
+    cles.forEach(function (k) {
+      place(20);
+      rect(48, y - 2, 8, 12, COUL[k]); texte(64, y, LIBELLE[k], 11); texte(340, y, 'x ' + q[k], 11); texte(430, y, euros(q[k] * VAL[k]), 11); y -= 18;
+    });
+    rect(40, y + 12, 515, 1, '#cccccc');
+    texte(340, y - 4, 'Total', 12, true); texte(430, y - 4, euros(tot), 12, true); y -= 24;
+  }
+  bloc('Déposé dans le coffre', op.depose, d, '#2f5d43');
+  bloc('Récupéré du coffre', op.retire, r, '#e0792b');
+  y -= 12; place(50);
+  if (d !== r) { rect(40, y - 8, 515, 28, '#fdecea'); texte(48, y + 2, 'ATTENTION : écart de ' + euros(Math.abs(d - r)) + ' entre le dépôt et le retrait', 12, true, '#8c1d18'); }
+  else { rect(40, y - 8, 515, 28, '#e6f4ea'); texte(48, y + 2, 'Les montants concordent', 12, true, '#1e5e32'); }
+  y -= 40;
+  if (op.remarque) {
+    place(40); texte(40, y, 'Remarque', 11, true); y -= 16;
+    lignes(op.remarque, 85).forEach(function (l) { place(16); texte(40, y, l, 11); y -= 15; });
+  }
+  jpegs.push(cv.toDataURL('image/jpeg', 0.92));
+
+  var parts = [], taille = 0, pos = [];
+  function ajouter(x) {
+    if (typeof x === 'string') { var u = new Uint8Array(x.length); for (var i = 0; i < x.length; i++) u[i] = x.charCodeAt(i) & 255; x = u; }
+    parts.push(x); taille += x.length;
+  }
+  function objet(n, texteObj, flux) {
+    pos[n] = taille; ajouter(n + ' 0 obj\n' + texteObj);
+    if (flux) { ajouter('\nstream\n'); ajouter(flux); ajouter('\nendstream'); }
+    ajouter('\nendobj\n');
+  }
+  var N = jpegs.length, kids = [];
+  for (var i = 0; i < N; i++) kids.push((3 + i * 3) + ' 0 R');
+  ajouter('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  objet(1, '<</Type/Catalog/Pages 2 0 R>>');
+  objet(2, '<</Type/Pages/Kids[' + kids.join(' ') + ']/Count ' + N + '>>');
+  for (i = 0; i < N; i++) {
+    var bin = atob(jpegs[i].split(',')[1]), img = new Uint8Array(bin.length);
+    for (var j = 0; j < bin.length; j++) img[j] = bin.charCodeAt(j);
+    var p = 3 + i * 3, flux = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+    objet(p, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</Im0 ' + (p + 1) + ' 0 R>>>>/Contents ' + (p + 2) + ' 0 R>>');
+    objet(p + 1, '<</Type/XObject/Subtype/Image/Width ' + cv.width + '/Height ' + cv.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + img.length + '>>', img);
+    objet(p + 2, '<</Length ' + flux.length + '>>', flux);
+  }
+  var nb = 3 + N * 3, x0 = taille, xr = 'xref\n0 ' + nb + '\n0000000000 65535 f \n';
+  for (i = 1; i < nb; i++) xr += ('0000000000' + pos[i]).slice(-10) + ' 00000 n \n';
+  ajouter(xr + 'trailer\n<</Size ' + nb + '/Root 1 0 R>>\nstartxref\n' + x0 + '\n%%EOF\n');
+  return new Blob(parts, { type: 'application/pdf' });
+}
+function fichierPdf() {
+  if (!dernier.pdf) {
+    var nom = ('Echange monnaie ' + dernier.op.chalet + ' ' + dernier.op.date + '.pdf').replace(/[^\p{L}\d\- .]/gu, '').replace(/\s+/g, ' ');
+    dernier.pdf = { nom: nom, blob: creerPdf(dernier.op) };
+  }
+  return dernier.pdf;
+}
+function telecharger() {
+  var p = fichierPdf(), a = document.createElement('a');
+  a.href = URL.createObjectURL(p.blob); a.download = p.nom;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function envoyer(canal) {
+  var p = fichierPdf(), txt = 'Maison bourgeon - échange de monnaie\n' + resume(dernier.op), msg = $('recapMsg');
+  var f = new File([p.blob], p.nom, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    msg.textContent = 'Choisissez ' + (canal === 'wa' ? 'WhatsApp' : 'votre messagerie') + ' dans la fenêtre qui s\'ouvre.';
+    navigator.share({ files: [f], title: p.nom, text: txt }).catch(function (e) { if (e && e.name !== 'AbortError') msg.textContent = '❌ Partage impossible : utilisez « Enregistrer le PDF »'; });
+    return;
+  }
+  telecharger();
+  var url = canal === 'wa' ? 'https://wa.me/?text=' + encodeURIComponent(txt)
+    : 'mailto:?subject=' + encodeURIComponent('Échange de monnaie ' + dernier.op.chalet + ' ' + dateFr(dernier.op.date)) + '&body=' + encodeURIComponent(txt);
+  msg.textContent = 'Le PDF vient d\'être enregistré sur cet appareil. Le message s\'ouvre : joignez-y le PDF.';
+  window.open(url, '_blank');
+}
+$('pdfSauver').onclick = function () { telecharger(); $('recapMsg').textContent = 'PDF enregistré dans vos téléchargements.'; };
+$('pdfWa').onclick = function () { envoyer('wa'); };
+$('pdfMail').onclick = function () { envoyer('mail'); };
+
+var AUTRE = '__autre__';
+function liste2(sel, items, vide) {
+  sel.textContent = ''; sel.appendChild(new Option(vide, '')); items.forEach(function (x) { sel.appendChild(new Option(x, x)); });
+  sel.appendChild(new Option('Autre (saisir un nom)...', AUTRE));
+  sel.onchange = function () { var a = $(sel.id + 'Autre'); a.hidden = sel.value !== AUTRE; if (!a.hidden) a.focus(); };
+}
+function lieu(id) { var v = $(id).value; return v === AUTRE ? $(id + 'Autre').value.trim() : v; }
+liste2($('chalet'), CHALETS, 'Choisir...'); liste2($('coffre'), COFFRES, 'Choisir...');
+if (CHALETS.indexOf(lire('chalet')) >= 0) $('chalet').value = lire('chalet');
+if (COFFRES.indexOf(lire('coffre')) >= 0) $('coffre').value = lire('coffre');
+$('nom').value = lire('nom');
+var n = new Date(); $('date').value = new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+grille('depose'); grille('retire'); afficher();
+</script>
+</body>
+</html>
